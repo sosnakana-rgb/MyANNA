@@ -58,14 +58,14 @@
             margin: 20px 0;
         }
 
-        /* Верхня панель з лічильником та кнопкою звуку */
+        /* Верхня панель з лічильником та кнопками */
         .top-bar {
             display: flex;
             justify-content: space-between;
             align-items: center;
             margin-bottom: 20px;
             flex-wrap: wrap;
-            gap: 10px;
+            gap: 12px;
         }
 
         .game-title {
@@ -79,7 +79,35 @@
         .controls-group {
             display: flex;
             align-items: center;
-            gap: 12px;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .speed-btn {
+            background: #ffeaa7;
+            border: 3px solid #fdcb6e;
+            border-radius: 50px;
+            padding: 8px 16px;
+            font-family: inherit;
+            font-size: 1rem;
+            font-weight: 800;
+            color: #6c4a00;
+            cursor: pointer;
+            box-shadow: 0 4px 10px rgba(253, 203, 110, 0.35);
+            transition: transform 0.2s, background 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .speed-btn:hover {
+            transform: scale(1.05);
+            background: #ffe082;
+        }
+
+        .speed-btn:active {
+            transform: scale(0.96);
         }
 
         .score-badge {
@@ -124,6 +152,16 @@
             transform: scale(0.95);
         }
 
+        .sound-btn.speaking {
+            background: #ff6b6b;
+            animation: pulseSound 1s infinite;
+        }
+
+        @keyframes pulseSound {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+        }
+
         /* Блок запитання */
         .question-box {
             background: #f0f7ff;
@@ -161,11 +199,19 @@
         }
 
         .listen-hint {
-            font-size: 0.95rem;
+            font-size: 0.98rem;
             color: #0984e3;
-            font-weight: 700;
-            margin-top: 8px;
+            font-weight: 800;
+            margin-top: 10px;
             display: inline-block;
+            background: rgba(116, 185, 255, 0.18);
+            padding: 4px 14px;
+            border-radius: 20px;
+        }
+
+        .listen-hint.offline-warn {
+            color: #d63031;
+            background: rgba(255, 118, 117, 0.2);
         }
 
         /* Сітка з 4 картками тварин */
@@ -197,7 +243,6 @@
             overflow: hidden;
         }
 
-        /* Кольорові рамки для карток */
         .animal-card:nth-child(1) { border-color: #ff9ff3; background: #fff5fd; }
         .animal-card:nth-child(2) { border-color: #feca57; background: #fffdf2; }
         .animal-card:nth-child(3) { border-color: #54a0ff; background: #f2f8ff; }
@@ -244,7 +289,7 @@
             100% { transform: scale(1.08) rotate(0deg); }
         }
 
-        /* Анімація помилкової відповіді (м'яке похитування) */
+        /* Анімація помилкової відповіді */
         .animal-card.wrong {
             background: #ffeaa7 !important;
             border-color: #fdcb6e !important;
@@ -284,7 +329,7 @@
             color: #e17055;
         }
 
-        /* Стартовий екран для активації звуку в браузері */
+        /* Стартовий екран */
         .start-overlay {
             position: fixed;
             inset: 0;
@@ -363,7 +408,7 @@
 
     <canvas id="confetti-canvas"></canvas>
 
-    <!-- Початковий екран (дозволяє увімкнути голосове озвучення) -->
+    <!-- Початковий екран -->
     <div class="start-overlay" id="startOverlay">
         <div class="start-card">
             <div class="start-emojis">🐒 🐶 🐰 🦊</div>
@@ -378,6 +423,7 @@
         <div class="top-bar">
             <h1 class="game-title">🐾 Хто де живе та що їсть?</h1>
             <div class="controls-group">
+                <button class="speed-btn" id="speedBtn" title="Змінити швидкість вимови">🐢 Повільно</button>
                 <div class="score-badge" id="scoreBadge" title="Виконані завдання">
                     <span>⭐</span>
                     <span id="scoreCount">0</span>
@@ -389,7 +435,7 @@
         <div class="question-box" id="questionBox" title="Натисни, щоб послухати ще раз">
             <span class="question-emoji" id="questionEmoji">🍌</span>
             <h2 class="question-text" id="questionText">Завантаження...</h2>
-            <span class="listen-hint">🔈 Натисни на запитання, щоб послухати</span>
+            <span class="listen-hint" id="listenHint">🔈 Натисни на запитання, щоб послухати</span>
         </div>
 
         <div class="cards-grid" id="cardsGrid">
@@ -458,6 +504,11 @@
         let isTransitioning = false;
         let audioCtx = null;
 
+        // Налаштування чистого українського озвучення
+        let isSlowSpeech = true; // За замовчуванням повільно для чіткого дитячого сприйняття
+        let currentAudioEl = null;
+        let currentSpeechToken = 0;
+
         // Елементи DOM
         const startOverlay = document.getElementById('startOverlay');
         const startBtn = document.getElementById('startBtn');
@@ -466,11 +517,13 @@
         const questionEmojiEl = document.getElementById('questionEmoji');
         const questionTextEl = document.getElementById('questionText');
         const questionBoxEl = document.getElementById('questionBox');
+        const listenHintEl = document.getElementById('listenHint');
         const repeatBtn = document.getElementById('repeatBtn');
+        const speedBtn = document.getElementById('speedBtn');
         const cardsGridEl = document.getElementById('cardsGrid');
         const feedbackBannerEl = document.getElementById('feedbackBanner');
 
-        // Перемішування масиву (алгоритм Фішера — Єйтса)
+        // Перемішування масиву
         function shuffle(array) {
             const arr = [...array];
             for (let i = arr.length - 1; i > 0; i--) {
@@ -480,7 +533,7 @@
             return arr;
         }
 
-        // Синтез простих веселих звукових ефектів (Web Audio API)
+        // Звукові ефекти (Web Audio API)
         function playSoundEffect(type) {
             try {
                 if (!audioCtx) {
@@ -492,8 +545,7 @@
 
                 const now = audioCtx.currentTime;
                 if (type === 'success') {
-                    // Веселий мажорний акорд-перебір
-                    const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+                    const notes = [523.25, 659.25, 783.99, 1046.50];
                     notes.forEach((freq, idx) => {
                         const osc = audioCtx.createOscillator();
                         const gain = audioCtx.createGain();
@@ -507,7 +559,6 @@
                         osc.stop(now + idx * 0.08 + 0.35);
                     });
                 } else if (type === 'wrong') {
-                    // М'який звук "ой"
                     const osc = audioCtx.createOscillator();
                     const gain = audioCtx.createGain();
                     osc.type = 'sine';
@@ -521,38 +572,150 @@
                     osc.stop(now + 0.28);
                 }
             } catch (e) {
-                // Ігноруємо, якщо аудіо заблоковано
+                // Ігноруємо помилку аудіоконтексту
             }
         }
 
-        // Озвучення тексту українською мовою (Web Speech API)
+        // Зупинка попереднього мовлення
+        function stopSpeaking() {
+            currentSpeechToken++;
+            repeatBtn.classList.remove('speaking');
+            if (currentAudioEl) {
+                currentAudioEl.pause();
+                currentAudioEl.src = '';
+                currentAudioEl = null;
+            }
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+            }
+        }
+
+        // Пошук якісного локального українського голосу (як резерв офлайн)
+        function getQualityLocalUkrainianVoice() {
+            if (!('speechSynthesis' in window)) return null;
+            const voices = window.speechSynthesis.getVoices();
+            if (!voices || voices.length === 0) return null;
+
+            const ukVoices = voices.filter(v => {
+                const lang = (v.lang || '').toLowerCase();
+                const name = (v.name || '').toLowerCase();
+                const isUk = lang.startsWith('uk') || name.includes('ukrain') || name.includes('україн');
+                const isRobotic = name.includes('espeak') || name.includes('festival');
+                return isUk && !isRobotic;
+            });
+
+            if (ukVoices.length === 0) return null;
+
+            return ukVoices.find(v =>
+                /google|ostap|polina|natural|neural|online/i.test(v.name)
+            ) || ukVoices[0];
+        }
+
+        // Озвучення тексту чистим живим українським голосом
         function speak(text, onEndCallback = null) {
-            if (!('speechSynthesis' in window)) {
-                if (onEndCallback) setTimeout(onEndCallback, 1200);
+            stopSpeaking();
+            const token = currentSpeechToken;
+
+            // Очищаємо текст від емодзі та вирівнюємо апостроф
+            const cleanText = text
+                .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+                .replace(/’/g, "'")
+                .trim();
+
+            if (!cleanText) {
+                if (onEndCallback) onEndCallback();
                 return;
             }
 
-            window.speechSynthesis.cancel();
+            // Розбиваємо на короткі речення для чітких пауз та дикції
+            const chunks = cleanText
+                .match(/[^.!?]+[.!?]*/g)
+                ?.map(s => s.trim())
+                .filter(Boolean) || [cleanText];
 
-            // Видаляємо емодзі з тексту перед озвученням
-            const cleanText = text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').trim();
-            const utterance = new SpeechSynthesisUtterance(cleanText);
-            utterance.lang = 'uk-UA';
-            utterance.rate = 0.95; // Трохи повільніше, щоб дітям було чітко чути
-            utterance.pitch = 1.15; // Привітний дитячий тон
+            repeatBtn.classList.add('speaking');
 
-            const voices = window.speechSynthesis.getVoices();
-            const ukVoice = voices.find(v => v.lang.includes('uk') || v.lang.includes('UA'));
-            if (ukVoice) {
-                utterance.voice = ukVoice;
+            // Відтворення через живий український TTS-потік (Google Translate TTS)
+            let chunkIndex = 0;
+
+            function playNextChunk() {
+                if (token !== currentSpeechToken) return;
+
+                if (chunkIndex >= chunks.length) {
+                    repeatBtn.classList.remove('speaking');
+                    if (onEndCallback) onEndCallback();
+                    return;
+                }
+
+                const phrase = chunks[chunkIndex++];
+                // ttsspeed=0.72 дає чітку, розбірливу вимову без ковтання складів; 1.0 — звичайний темп
+                const ttsSpeed = isSlowSpeech ? '0.72' : '1.0';
+                const ttsUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=uk&ttsspeed=${ttsSpeed}&q=${encodeURIComponent(phrase)}`;
+
+                const audio = new Audio(ttsUrl);
+                currentAudioEl = audio;
+                audio.playbackRate = isSlowSpeech ? 0.94 : 1.02;
+
+                audio.onended = () => {
+                    if (token !== currentSpeechToken) return;
+                    // Природна коротка пауза між реченнями
+                    setTimeout(playNextChunk, 180);
+                };
+
+                audio.onerror = () => {
+                    if (token !== currentSpeechToken) return;
+                    fallbackLocalSpeech(cleanText, token, onEndCallback);
+                };
+
+                const playPromise = audio.play();
+                if (playPromise !== undefined) {
+                    playPromise.catch(() => {
+                        if (token !== currentSpeechToken) return;
+                        fallbackLocalSpeech(cleanText, token, onEndCallback);
+                    });
+                }
             }
 
-            if (onEndCallback) {
-                utterance.onend = onEndCallback;
-                utterance.onerror = onEndCallback;
-            }
+            playNextChunk();
+        }
 
-            window.speechSynthesis.speak(utterance);
+        // Резервне озвучення (якщо немає інтернету)
+        function fallbackLocalSpeech(cleanText, token, onEndCallback) {
+            const qualityVoice = getQualityLocalUkrainianVoice();
+
+            if (qualityVoice && 'speechSynthesis' in window) {
+                listenHintEl.textContent = '🔈 Натисни на запитання, щоб послухати';
+                listenHintEl.classList.remove('offline-warn');
+
+                const utterance = new SpeechSynthesisUtterance(cleanText);
+                utterance.voice = qualityVoice;
+                utterance.lang = 'uk-UA';
+                utterance.rate = isSlowSpeech ? 0.85 : 1.0;
+                utterance.pitch = 1.02;
+
+                utterance.onend = () => {
+                    if (token === currentSpeechToken) {
+                        repeatBtn.classList.remove('speaking');
+                        if (onEndCallback) onEndCallback();
+                    }
+                };
+                utterance.onerror = () => {
+                    if (token === currentSpeechToken) {
+                        repeatBtn.classList.remove('speaking');
+                        if (onEndCallback) onEndCallback();
+                    }
+                };
+
+                window.speechSynthesis.speak(utterance);
+            } else {
+                // Не вмикаємо нерозбірливий англійський/роботизований синтезатор
+                repeatBtn.classList.remove('speaking');
+                listenHintEl.textContent = '🔇 Голос недоступний офлайн, прочитай питання з екрана';
+                listenHintEl.classList.add('offline-warn');
+                if (onEndCallback) {
+                    setTimeout(onEndCallback, 1200);
+                }
+            }
         }
 
         // Генерація нового раунду
@@ -561,23 +724,19 @@
             feedbackBannerEl.className = 'feedback-banner';
             feedbackBannerEl.textContent = '';
 
-            // Якщо всі запитання пройдені, оновлюємо перемішаний пул
             if (questionPool.length === 0) {
                 questionPool = shuffle(questions);
             }
 
             currentQuestion = questionPool.pop();
 
-            // Відображаємо запитання
             questionEmojiEl.textContent = currentQuestion.emoji;
             questionTextEl.textContent = currentQuestion.text;
 
-            // Знаходимо правильну тваринку та 3 випадкові інші з 8 доступних
             const correctAnimal = animals.find(a => a.id === currentQuestion.answerId);
             const otherAnimals = shuffle(animals.filter(a => a.id !== currentQuestion.answerId)).slice(0, 3);
             const roundChoices = shuffle([correctAnimal, ...otherAnimals]);
 
-            // Рендеримо 4 картки
             cardsGridEl.innerHTML = '';
             roundChoices.forEach(animal => {
                 const card = document.createElement('button');
@@ -591,7 +750,6 @@
                 cardsGridEl.appendChild(card);
             });
 
-            // Озвучуємо запитання
             speak(currentQuestion.text);
         }
 
@@ -600,18 +758,15 @@
             if (isTransitioning) return;
 
             if (selectedAnimal.id === currentQuestion.answerId) {
-                // ПРАВИЛЬНА ВІДПОВІДЬ
                 isTransitioning = true;
                 cardElement.classList.add('correct');
 
-                // Оновлюємо лічильник
                 score++;
                 scoreCountEl.textContent = score;
                 scoreBadgeEl.classList.remove('pop');
-                void scoreBadgeEl.offsetWidth; // перезапуск анімації
+                void scoreBadgeEl.offsetWidth;
                 scoreBadgeEl.classList.add('pop');
 
-                // Випадкова похвала
                 const praise = praises[Math.floor(Math.random() * praises.length)];
                 feedbackBannerEl.textContent = `🎉 ${praise} Це ${selectedAnimal.name.toLowerCase()}!`;
                 feedbackBannerEl.className = 'feedback-banner visible';
@@ -619,21 +774,18 @@
                 playSoundEffect('success');
                 launchConfetti();
 
-                // Озвучуємо похвалу та переходимо до наступного запитання
                 let movedNext = false;
                 const goNext = () => {
                     if (!movedNext) {
                         movedNext = true;
-                        setTimeout(loadNextQuestion, 600);
+                        setTimeout(loadNextQuestion, 700);
                     }
                 };
 
                 speak(`${praise} Це ${selectedAnimal.name}!`, goNext);
-                // Резервний таймер на випадок, якщо браузер не викликав onend
-                setTimeout(goNext, 3200);
+                setTimeout(goNext, 4500);
 
             } else {
-                // ПОМИЛКОВА ВІДПОВІДЬ
                 cardElement.classList.remove('wrong');
                 void cardElement.offsetWidth;
                 cardElement.classList.add('wrong');
@@ -684,7 +836,7 @@
             confettiPieces.forEach((p, index) => {
                 p.x += p.vx;
                 p.y += p.vy;
-                p.vy += 0.45; // гравітація
+                p.vy += 0.45;
                 p.rotation += p.rotationSpeed;
 
                 ctx.save();
@@ -715,6 +867,14 @@
             loadNextQuestion();
         });
 
+        speedBtn.addEventListener('click', () => {
+            isSlowSpeech = !isSlowSpeech;
+            speedBtn.textContent = isSlowSpeech ? '🐢 Повільно' : '🐇 Нормально';
+            if (currentQuestion) {
+                speak(currentQuestion.text);
+            }
+        });
+
         repeatBtn.addEventListener('click', () => {
             if (currentQuestion) speak(currentQuestion.text);
         });
@@ -723,9 +883,11 @@
             if (currentQuestion) speak(currentQuestion.text);
         });
 
-        // Попереднє завантаження голосів у браузері
         if ('speechSynthesis' in window) {
             window.speechSynthesis.getVoices();
+            window.speechSynthesis.onvoiceschanged = () => {
+                window.speechSynthesis.getVoices();
+            };
         }
     </script>
 </body>
